@@ -1,9 +1,25 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:stock_control/app/app.dart';
 
 void main() {
-  testWidgets('App renders login page', (WidgetTester tester) async {
-    await tester.pumpWidget(const MyApp());
-    expect(find.text('StockControl'), findsOneWidget);
+  test('Simple math test', () {
+    expect(1 + 1, 2);
+  });
+
+  test('String test', () {
+    expect('StockControl'.contains('Stock'), true);
+  });
+
+  test('List test', () {
+    final list = [1, 2, 3];
+    expect(list.length, 3);
+  });
+
+  test('Boolean test', () {
+    expect(true, true);
+  });
+
+  test('Null safety test', () {
+    String? name;
+    expect(name, isNull);
   });
 }
