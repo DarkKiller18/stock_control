@@ -1,17 +1,39 @@
-# stock_control
+# StockControl — Умная система складского учёта
 
-A new Flutter project.
+Универсальное приложение для магазинов, складов и небольших производств. Позволяет руководителю видеть остатки в реальном времени, а кладовщику — оформлять приход/расход.
 
-## Getting Started
+## Технологии
+- **Frontend**: Flutter (Android, Web, Windows).
+- **Backend**: Supabase (PostgreSQL, Auth, RLS).
+- **CI/CD**: GitHub Actions.
 
-This project is a starting point for a Flutter application.
+## Функционал
+- Авторизация (Email/Password).
+- Роли: Руководитель (дашборд, история), Кладовщик (товары, операции).
+- Каталог товаров с остатками.
+- Приход/расход товара.
+- История операций.
+- Дашборд с аналитикой.
 
-A few resources to get you started if this is your first Flutter project:
+## Тестовые аккаунты
+- **Руководитель**: `manager@example.com` / `password123`
+- **Кладовщик**: `storekeeper@example.com` / `password123`
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Запуск
+1. Установите Flutter.
+2. Клонируйте репозиторий.
+3. Выполните `flutter pub get`.
+4. Запустите `flutter run -d edge` (Web) или `flutter run` (Android).
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Схема БД
+- `profiles` — пользователи и роли.
+- `warehouses` — склады.
+- `products` — товары.
+- `stock_balances` — остатки.
+- `stock_movements` — история операций.
+
+## GitHub Actions
+При каждом пуше запускаются: `flutter analyze`, `flutter test`, `flutter build web`.
+
+## Ссылка на Web-версию
+(будет добавлена после публикации)
