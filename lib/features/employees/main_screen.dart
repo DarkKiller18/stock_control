@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../dashboard/dashboard_page.dart';
 import '../movements/history_page.dart';
 import '../products/products_page.dart';
+import '../purchases/purchases_page.dart';
 import '../requests/requests_page.dart';
 
 class MainScreen extends StatefulWidget {
@@ -78,7 +79,7 @@ class _MainScreenState extends State<MainScreen> {
         NavigationRailDestination(icon: Icon(Icons.history), label: Text('История')),
       ];
     } else if (_userRole == 'procurement') {
-      pages = [const Center(child: Text('Раздел закупок в разработке'))];
+      pages = [const PurchasesPage()];
       bottomItems = const [
         BottomNavigationBarItem(icon: Icon(Icons.shopping_cart), label: 'Закупки'),
       ];
