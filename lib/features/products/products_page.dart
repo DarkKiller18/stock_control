@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
+import 'scanner_page.dart';
 
 class ProductsPage extends StatefulWidget {
   const ProductsPage({super.key});
@@ -47,7 +48,25 @@ class _ProductsPageState extends State<ProductsPage> {
     }
   }
 
-  void _showOperationDialog(Map<String, dynamic> product, List<Map<String, dynamic>> balances, bool isReceipt) async {
+  void _searchByBarcode(String barcode) {
+    final product = _products.firstWhere(
+          (p) => p['barcode'] == barcode,
+      orElse: () => {},
+    );
+
+    if (product.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Товар со штрихкодом $barcode не найден')),
+      );
+      return;
+    }
+
+    final balances = (product['stock_balances'] as List? ?? []).cast<Map<String, dynamic>>();
+    _showOperationDialog(product, balances);
+  }
+
+  void _showOperationDialog(Map<String, dynamic> product, List<Map<String, dynamic>> balances) async {
     if (balances.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Нет остатков на складах')));
@@ -55,28 +74,111 @@ class _ProductsPageState extends State<ProductsPage> {
     }
     if (_isProcessing) return;
 
-    final selectedBalance = balances.first;
-    final warehouseId = selectedBalance['warehouse_id'];
-    final balanceId = selectedBalance['id'];
-    final currentQty = (selectedBalance['quantity'] as num).toDouble();
+    final operationType = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text('Операция: ${product['name']}'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'receipt'),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8.0),
+              child: Row(
+                children: [
+                  Icon(Icons.add_circle, color: Colors.green),
+                  SizedBox(width: 12),
+                  Text('Приход (увеличить остаток)'),
+                ],
+              ),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'issue'),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8.0),
+              child: Row(
+                children: [
+                  Icon(Icons.remove_circle, color: Colors.red),
+                  SizedBox(width: 12),
+                  Text('Расход (уменьшить остаток)'),
+                ],
+              ),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'transfer'),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8.0),
+              child: Row(
+                children: [
+                  Icon(Icons.swap_horiz, color: Colors.blue),
+                  SizedBox(width: 12),
+                  Text('Перемещение (между складами)'),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted) return;
+    if (operationType == null) return;
 
     final controller = TextEditingController();
+    String? selectedFromWarehouse;
+    String? selectedToWarehouse;
+
+    List<Map<String, dynamic>> warehouseList = [];
+    if (operationType == 'transfer') {
+      final warehouses = await supabase.from('warehouses').select();
+      warehouseList = List<Map<String, dynamic>>.from(warehouses);
+      if (!mounted) return;
+      if (warehouseList.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Нет складов')));
+        return;
+      }
+    }
+
     final result = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(isReceipt ? 'Приход: ${product['name']}' : 'Расход: ${product['name']}'),
+        title: Text(
+          operationType == 'receipt' ? 'Приход: ${product['name']}' :
+          operationType == 'issue' ? 'Расход: ${product['name']}' : 'Перемещение: ${product['name']}',
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Склад: ${selectedBalance['warehouses']?['name'] ?? 'Неизвестен'}'),
-            const SizedBox(height: 12),
+            if (operationType == 'transfer') ...[
+              DropdownButtonFormField<String>(
+                decoration: const InputDecoration(labelText: 'Откуда (склад)'),
+                items: warehouseList.map((w) => DropdownMenuItem(
+                  value: w['id'] as String,
+                  child: Text(w['name']),
+                )).toList(),
+                onChanged: (val) => selectedFromWarehouse = val,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                decoration: const InputDecoration(labelText: 'Куда (склад)'),
+                items: warehouseList.map((w) => DropdownMenuItem(
+                  value: w['id'] as String,
+                  child: Text(w['name']),
+                )).toList(),
+                onChanged: (val) => selectedToWarehouse = val,
+              ),
+              const SizedBox(height: 12),
+            ] else ...[
+              Text('Склад: ${balances.first['warehouses']?['name'] ?? 'Неизвестен'}'),
+              const SizedBox(height: 12),
+            ],
             TextField(
               controller: controller,
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
                 labelText: 'Количество (${product['unit']})',
                 hintText: 'Введите число',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
               ),
             ),
           ],
@@ -85,12 +187,13 @@ class _ProductsPageState extends State<ProductsPage> {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, controller.text),
-            child: Text(isReceipt ? 'Принять' : 'Выдать'),
+            child: const Text('Выполнить'),
           ),
         ],
       ),
     );
 
+    if (!mounted) return;
     if (result == null || result.isEmpty) return;
 
     final qty = double.tryParse(result);
@@ -100,37 +203,63 @@ class _ProductsPageState extends State<ProductsPage> {
       return;
     }
 
-    if (!isReceipt && qty > currentQty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Недостаточно товара на складе!')));
-      return;
-    }
-
     if (mounted) setState(() => _isProcessing = true);
 
     try {
-      final newQty = isReceipt ? currentQty + qty : currentQty - qty;
-      await supabase
-          .from('stock_balances')
-          .update({'quantity': newQty})
-          .eq('id', balanceId);
+      if (operationType == 'transfer') {
+        if (selectedFromWarehouse == null || selectedToWarehouse == null) {
+          throw Exception('Выберите склады для перемещения');
+        }
+        if (selectedFromWarehouse == selectedToWarehouse) {
+          throw Exception('Склады должны быть разными');
+        }
 
-      await supabase.from('stock_movements').insert({
-        'operation_id': const Uuid().v4(),
-        'type': isReceipt ? 'receipt' : 'issue',
-        'product_id': product['id'],
-        'from_warehouse_id': isReceipt ? null : warehouseId,
-        'to_warehouse_id': isReceipt ? warehouseId : null,
-        'quantity': qty,
-        'author_id': supabase.auth.currentUser?.id,
-      });
+        await supabase.rpc('transfer_stock', params: {
+          'p_product_id': product['id'],
+          'p_from_warehouse_id': selectedFromWarehouse,
+          'p_to_warehouse_id': selectedToWarehouse,
+          'p_quantity': qty,
+          'p_author_id': supabase.auth.currentUser?.id,
+        });
+      } else {
+        final selectedBalance = balances.first;
+        final balanceId = selectedBalance['id'];
+        final currentQty = (selectedBalance['quantity'] as num).toDouble();
+        final warehouseId = selectedBalance['warehouse_id'];
+
+        if (operationType == 'issue' && qty > currentQty) {
+          throw Exception('Недостаточно товара на складе!');
+        }
+
+        final newQty = operationType == 'receipt' ? currentQty + qty : currentQty - qty;
+        await supabase
+            .from('stock_balances')
+            .update({'quantity': newQty})
+            .eq('id', balanceId);
+
+        await supabase.from('stock_movements').insert({
+          'operation_id': const Uuid().v4(),
+          'type': operationType,
+          'product_id': product['id'],
+          'from_warehouse_id': operationType == 'issue' ? warehouseId : null,
+          'to_warehouse_id': operationType == 'receipt' ? warehouseId : null,
+          'quantity': qty,
+          'author_id': supabase.auth.currentUser?.id,
+        });
+      }
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Операция выполнена!')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Операция выполнена!'),
+        backgroundColor: Colors.green,
+      ));
       _fetchProducts();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Ошибка: $e'),
+        backgroundColor: Colors.red,
+      ));
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
@@ -142,6 +271,19 @@ class _ProductsPageState extends State<ProductsPage> {
       appBar: AppBar(
         title: const Text('Товары'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.qr_code_scanner),
+            onPressed: () async {
+              final barcode = await Navigator.push<String>(
+                context,
+                MaterialPageRoute(builder: (context) => const ScannerPage()),
+              );
+              if (barcode != null && mounted) {
+                _searchByBarcode(barcode);
+              }
+            },
+            tooltip: 'Сканировать',
+          ),
           IconButton(icon: const Icon(Icons.refresh), onPressed: _fetchProducts),
           IconButton(icon: const Icon(Icons.logout), onPressed: () => Supabase.instance.client.auth.signOut()),
         ],
@@ -151,7 +293,19 @@ class _ProductsPageState extends State<ProductsPage> {
           : _error != null
           ? Center(child: Text('Ошибка: $_error'))
           : _products.isEmpty
-          ? const Center(child: Text('Список товаров пуст'))
+          ? Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.inventory_2, size: 80, color: Colors.grey[300]),
+            const SizedBox(height: 16),
+            const Text(
+              'Список товаров пуст',
+              style: TextStyle(fontSize: 18, color: Colors.grey),
+            ),
+          ],
+        ),
+      )
           : ListView.builder(
         padding: const EdgeInsets.all(12),
         itemCount: _products.length,
@@ -167,9 +321,7 @@ class _ProductsPageState extends State<ProductsPage> {
           bool isLowStock = totalStock < (product['min_stock'] as num).toDouble();
 
           return Card(
-            elevation: 2,
             margin: const EdgeInsets.only(bottom: 12),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             child: Padding(
               padding: const EdgeInsets.all(12.0),
               child: Row(
@@ -196,33 +348,32 @@ class _ProductsPageState extends State<ProductsPage> {
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 4),
-                        Text('Артикул: ${product['sku']}', style: const TextStyle(color: Colors.grey)),
+                        Text('Артикул: ${product['sku']}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
                         const SizedBox(height: 4),
-                        Text(
-                          'Остаток: $totalStock ${product['unit']}',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: isLowStock ? Colors.red : Colors.black87,
-                          ),
+                        Row(
+                          children: [
+                            Icon(
+                              isLowStock ? Icons.warning_amber_rounded : Icons.check_circle,
+                              size: 16,
+                              color: isLowStock ? Colors.red : Colors.green,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Остаток: $totalStock ${product['unit']}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: isLowStock ? Colors.red : Colors.black87,
+                              ),
+                            ),
+                          ],
                         ),
-                        if (isLowStock)
-                          const Text('Дефицит!', style: TextStyle(color: Colors.red, fontSize: 12)),
                       ],
                     ),
                   ),
-                  Column(
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.add_circle, color: Colors.green),
-                        onPressed: () => _showOperationDialog(product, balances, true),
-                        tooltip: 'Принять товар',
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.remove_circle, color: Colors.red),
-                        onPressed: () => _showOperationDialog(product, balances, false),
-                        tooltip: 'Выдать товар',
-                      ),
-                    ],
+                  IconButton(
+                    icon: const Icon(Icons.swap_horiz, color: Colors.blue),
+                    onPressed: () => _showOperationDialog(product, balances),
+                    tooltip: 'Операция',
                   ),
                 ],
               ),

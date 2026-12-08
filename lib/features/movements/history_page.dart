@@ -83,7 +83,19 @@ class _HistoryPageState extends State<HistoryPage> {
           : _error != null
           ? Center(child: Text('Ошибка: $_error'))
           : _movements.isEmpty
-          ? const Center(child: Text('История операций пуста'))
+          ? Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.history, size: 80, color: Colors.grey[300]),
+            const SizedBox(height: 16),
+            const Text(
+              'История операций пуста',
+              style: TextStyle(fontSize: 18, color: Colors.grey),
+            ),
+          ],
+        ),
+      )
           : ListView.builder(
         padding: const EdgeInsets.all(12),
         itemCount: _movements.length,
@@ -94,20 +106,29 @@ class _HistoryPageState extends State<HistoryPage> {
           final author = m['profiles']?['full_name'] ?? 'Неизвестный автор';
           final type = m['type'] as String;
           final isReceipt = type == 'receipt';
+          final isTransfer = type == 'transfer';
+
+          Color iconColor;
+          IconData iconData;
+          if (isTransfer) {
+            iconColor = Colors.blue;
+            iconData = Icons.swap_horiz;
+          } else if (isReceipt) {
+            iconColor = Colors.green;
+            iconData = Icons.arrow_downward;
+          } else {
+            iconColor = Colors.red;
+            iconData = Icons.arrow_upward;
+          }
 
           return Card(
-            elevation: 1,
             margin: const EdgeInsets.only(bottom: 8),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             child: ListTile(
               leading: CircleAvatar(
-                backgroundColor: isReceipt ? Colors.green.withValues(alpha: 0.1) : Colors.red.withValues(alpha: 0.1),
-                child: Icon(
-                  isReceipt ? Icons.arrow_downward : Icons.arrow_upward,
-                  color: isReceipt ? Colors.green : Colors.red,
-                ),
+                backgroundColor: iconColor.withValues(alpha: 0.1),
+                child: Icon(iconData, color: iconColor),
               ),
-              title: Text('${_getOperationName(type)}: $productName'),
+              title: Text('${_getOperationName(type)}: $productName', style: const TextStyle(fontWeight: FontWeight.bold)),
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
